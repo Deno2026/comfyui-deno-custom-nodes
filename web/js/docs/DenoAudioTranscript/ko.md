@@ -15,7 +15,7 @@ Whisper 모델을 처음 사용할 때 공식 체크포인트를 `ComfyUI/models
 
 `gigaam_multilingual_v2_onnx`는 CPU에서 실행되어 후속 노드가 GPU 메모리를 사용할 수 있습니다. 바시키르어, 타타르어, 러시아어, 카자흐어, 영어 등 21개 언어를 지원합니다. 언어를 알면 직접 선택하고, 모르면 `auto`로 두세요. 자동 전사 결과에는 신뢰도, 감지 언어, 구간별 타임스탬프가 없습니다. 정확한 대사나 시간 정보는 `manual_transcript`에 입력할 수 있습니다.
 
-ONNX Runtime의 CPU 실행 공급자가 필요합니다. ONNX Runtime이 없는 경우 ComfyUI의 Python으로 `python -m pip install onnxruntime`을 실행하고 ComfyUI를 다시 시작하세요. 처음 실행하면 [고정된 INT8 모델](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) 파일 약 811 MB를 받습니다. Hugging Face Hub 캐시에 모델을 받은 뒤 ComfyUI를 시작하기 전에 `HF_HUB_OFFLINE=1`을 설정하면 오프라인으로 사용할 수 있습니다. 긴 녹음은 여러 구간으로 나누어 처리합니다.
+ONNX Runtime의 CPU 실행 공급자가 필요합니다. ONNX Runtime이 없는 경우 ComfyUI의 Python으로 `python -m pip install onnxruntime`을 실행하고 ComfyUI를 다시 시작하세요. 처음 실행하면 [고정된 INT8 모델](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) 파일 약 811 MB를 받습니다. 기본 저장 위치는 `ComfyUI/models/stt/gigaam_multilingual_v2_onnx/`입니다. ComfyUI의 모델 폴더 설정을 따르며, `extra_model_paths.yaml`의 `stt` 경로도 사용할 수 있습니다. 검증된 Hugging Face Hub 캐시 파일도 재사용합니다. 모델을 한 번 받거나 고정된 파일 여섯 개를 모델 폴더에 복사한 뒤, ComfyUI를 시작하기 전에 `HF_HUB_OFFLINE=1`을 설정하면 오프라인으로 사용할 수 있습니다. 긴 녹음은 여러 구간으로 나누어 처리합니다.
 
 ## Smart Swap
 

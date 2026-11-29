@@ -17,7 +17,20 @@ Choose `gigaam_multilingual_v2_onnx` to keep GPU memory available for the next n
 
 GigaAM uses ONNX Runtime's CPU provider. If ONNX Runtime is missing, run `python -m pip install onnxruntime` using ComfyUI's Python, then restart ComfyUI. An existing ONNX Runtime installation with the CPU provider works as well. SentencePiece and the Hugging Face Hub client come with a standard ComfyUI installation.
 
-The first GigaAM run needs the [pinned INT8 package](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) (about 811 MB). It reuses the Hugging Face Hub cache. To run offline, cache the files once and set `HF_HUB_OFFLINE=1` before starting ComfyUI. Longer recordings are processed in sections. A known language hint or separate clips can help when the speaker switches languages.
+The [pinned INT8 package](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) is about 811 MB. Longer recordings are processed in sections. A known language hint or separate clips can help when the speaker switches languages.
+
+### Model location and offline use
+
+By default the model lives in `ComfyUI/models/stt/gigaam_multilingual_v2_onnx/`. The node follows ComfyUI’s active models directory, including `--models-directory` and the models folder under `--base-directory`. To keep speech models separately, add an `stt` entry to `extra_model_paths.yaml` (or a file loaded with `--extra-model-paths-config`) and restart ComfyUI. For example:
+
+```yaml
+shared_speech:
+  base_path: /mnt/models
+  is_default: true
+  stt: speech
+```
+
+This selects `/mnt/models/speech/gigaam_multilingual_v2_onnx/`. The node searches registered `stt` directories in ComfyUI order, then the default location, and can reuse verified files from your Hugging Face Hub cache in place. It downloads missing files into the first configured `stt` directory, or the default location when none is configured. For offline use, download the model once or copy the six pinned files into the model folder. These are `config.json`, `manifest.json`, and the four `multilingual_v2_rnnt_` files ending in `encoder.int8.onnx`, `advance.onnx`, `mel.npz` and `e2e_tokenizer.model`. Start ComfyUI with `HF_HUB_OFFLINE=1` to require local files.
 
 ## Smart Swap
 

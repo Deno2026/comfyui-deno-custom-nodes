@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 from threading import Lock
 
@@ -66,12 +67,13 @@ _DEPENDENCY_HELP = (
     "GigaAM needs onnxruntime, sentencepiece, and huggingface_hub in ComfyUI's Python environment. "
     "See the GigaAM section in (Deno) Audio Transcript's help."
 )
-_SNAPSHOT_REPAIR_LOCK = Lock()
+_ASSET_INSTALL_LOCK = Lock()
 
 
 def _verified_asset(path: Path, size: int, digest: str) -> bool:
     try:
-        if not path.is_file() or path.stat().st_size != size:
+        info = path.stat()
+        if not S_ISREG(info.st_mode) or info.st_size != size:
             return False
         checksum = hashlib.sha256()
         with path.open("rb") as stream:
@@ -88,69 +90,98 @@ def _require_verified(path: Path, name: str, size: int, digest: str) -> Path:
     return path
 
 
-def _is_regular_snapshot(path: Path) -> bool:
-    return path.parent.resolve() == path.parent and path.is_file() and not path.is_symlink()
+def _comfy_model_directories() -> tuple[Path, ...]:
+    try:
+        import folder_paths
+    except ModuleNotFoundError as exc:
+        if exc.name != "folder_paths":
+            raise
+        return ()
+
+    try:
+        roots = folder_paths.get_folder_paths("stt")
+    except KeyError:
+        roots = []
+    roots = [*roots, Path(folder_paths.models_dir) / "stt"]
+    return tuple(dict.fromkeys((Path(root).expanduser() / MODEL_KEY).resolve() for root in roots))
 
 
-def _repair_snapshot_file(snapshot: Path, name: str, size: int, digest: str) -> Path:
+def _local_assets(directories: tuple[Path, ...]) -> dict[str, Path]:
+    partial = {}
+    for directory in directories:
+        assets = {
+            name: directory / name
+            for name, (size, digest) in _REQUIRED_ASSETS.items()
+            if _verified_asset(directory / name, size, digest)
+        }
+        if assets.keys() == _REQUIRED_ASSETS.keys():
+            return assets
+        for name, path in assets.items():
+            partial.setdefault(name, path)
+    return partial
+
+
+def _install_asset(directory: Path, name: str, size: int, digest: str) -> Path:
     from huggingface_hub import hf_hub_download
 
-    with _SNAPSHOT_REPAIR_LOCK:
-        if _verified_asset(snapshot, size, digest):
-            return snapshot
-        if not _is_regular_snapshot(snapshot):
-            raise RuntimeError(f"GigaAM cache entry {name} changed before repair. Try again.")
-        # Some Hub versions refresh the blob but keep a stale regular snapshot file.
-        with TemporaryDirectory(prefix=".deno-gigaam-", dir=snapshot.parent) as directory:
+    path = directory / name
+    with _ASSET_INSTALL_LOCK:
+        if _verified_asset(path, size, digest):
+            return path
+        if directory.resolve() != directory:
+            raise OSError(f"GigaAM install directory redirects outside its configured path: {directory}")
+        directory.mkdir(parents=True, exist_ok=True)
+        # Stage beside the destination so verification comes before atomic publication.
+        with TemporaryDirectory(prefix=".deno-gigaam-", dir=directory) as staging:
             replacement = Path(hf_hub_download(
-                MODEL_REPO_ID, name, revision=MODEL_REVISION, local_dir=directory, force_download=True,
+                MODEL_REPO_ID, name, revision=MODEL_REVISION, local_dir=staging, force_download=True,
             ))
             _require_verified(replacement, name, size, digest)
-            if _verified_asset(snapshot, size, digest):
-                return snapshot
-            if not _is_regular_snapshot(snapshot):
-                raise RuntimeError(f"GigaAM cache entry {name} changed during repair. Try again.")
-            replacement.replace(snapshot)
-    return snapshot
+            if directory.resolve() != directory:
+                raise OSError(f"GigaAM install directory changed during download: {directory}")
+            if not _verified_asset(path, size, digest):
+                replacement.replace(path)
+    return path
 
 
-def _download_asset(name: str, cached, size: int, digest: str) -> Path:
-    from huggingface_hub import hf_hub_download
-    from huggingface_hub.constants import HF_HUB_CACHE
-
-    cache_root = Path(HF_HUB_CACHE).expanduser().resolve()
-    repo = f"models--{MODEL_REPO_ID.replace('/', '--')}"
-    snapshot = cache_root / repo / "snapshots" / MODEL_REVISION / name
-    if isinstance(cached, str):
-        candidate = Path(cached)
-        if candidate.parent.resolve() / candidate.name == snapshot and _is_regular_snapshot(snapshot):
-            return _repair_snapshot_file(snapshot, name, size, digest)
-
-    path = Path(hf_hub_download(
-        MODEL_REPO_ID, name, revision=MODEL_REVISION, force_download=isinstance(cached, str),
-    ))
-    return _require_verified(path, name, size, digest)
-
-
-def _resolve_assets() -> dict[str, Path]:
+def _cached_hub_assets(names) -> dict[str, Path]:
     try:
         from huggingface_hub import try_to_load_from_cache
-        from huggingface_hub.constants import HF_HUB_OFFLINE
     except ImportError as exc:
         raise RuntimeError(_DEPENDENCY_HELP) from exc
 
     assets = {}
-    for name, (size, digest) in _REQUIRED_ASSETS.items():
+    for name in names:
+        size, digest = _REQUIRED_ASSETS[name]
         cached = try_to_load_from_cache(MODEL_REPO_ID, name, revision=MODEL_REVISION)
         if isinstance(cached, str) and _verified_asset(Path(cached), size, digest):
             assets[name] = Path(cached)
-            continue
-        if HF_HUB_OFFLINE:
-            raise FileNotFoundError(
-                f"GigaAM asset {name} is missing or invalid in the offline Hugging Face cache. "
-                f"Cache {MODEL_REPO_ID} at revision {MODEL_REVISION} before running offline."
-            )
-        assets[name] = _download_asset(name, cached, size, digest)
+    return assets
+
+
+def _resolve_assets() -> dict[str, Path]:
+    directories = _comfy_model_directories()
+    assets = _local_assets(directories)
+    missing = _REQUIRED_ASSETS.keys() - assets.keys()
+    if not missing:
+        return assets
+    assets.update(_cached_hub_assets(sorted(missing)))
+    missing -= assets.keys()
+    if not missing:
+        return assets
+
+    from huggingface_hub.constants import HF_HUB_OFFLINE
+
+    if HF_HUB_OFFLINE:
+        location = f"{directories[0]} or the Hugging Face cache" if directories else "the Hugging Face cache"
+        raise FileNotFoundError(
+            f"GigaAM assets missing or invalid offline: {', '.join(sorted(missing))}. "
+            f"Place {MODEL_REPO_ID} at revision {MODEL_REVISION} in {location}."
+        )
+    if not directories:
+        raise RuntimeError("GigaAM needs ComfyUI's models directory to download missing assets.")
+    for name in sorted(missing):
+        assets[name] = _install_asset(directories[0], name, *_REQUIRED_ASSETS[name])
     return assets
 
 
