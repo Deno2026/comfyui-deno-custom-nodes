@@ -4,6 +4,10 @@ Public, user-facing release notes for Deno Custom Nodes.
 
 This file intentionally stays short. Detailed engineering notes belong in private/local handoff notes, not the public changelog.
 
+## Unreleased
+
+- Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe speech in 21 languages on CPU, leaving GPU memory available for the audio-reference workflow.
+
 ## 0.7.132 - 2026-11-30
 
 - `(Deno) Resize Box`: Megapixels is no longer capped at 10. Enter a larger value for bigger outputs; very large sizes need enough memory to process.

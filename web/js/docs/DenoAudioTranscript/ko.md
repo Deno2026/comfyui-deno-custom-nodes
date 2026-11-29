@@ -1,6 +1,6 @@
 # (Deno) Audio Transcript
 
-ComfyUI `AUDIO` 하나를 OpenAI Whisper로 로컬 전사합니다. 프롬프트 연출용 구조화 전사 자료, 최종 적용할 대사·가사 텍스트, 원본 그대로의 `AUDIO`를 함께 출력합니다.
+ComfyUI `AUDIO` 하나를 OpenAI Whisper 또는 GigaAM Multilingual-v2로 로컬 전사합니다. 프롬프트 연출용 구조화 전사 자료, 최종 적용할 대사·가사 텍스트, 원본 그대로의 `AUDIO`를 함께 출력합니다.
 
 ## 권장 설정
 
@@ -9,7 +9,13 @@ ComfyUI `AUDIO` 하나를 OpenAI Whisper로 로컬 전사합니다. 프롬프트
 - `model_after_run`: `Unload after run`
 - `manual_transcript` 선택 소켓: 사용자가 직접 입력한 정확한 가사·대사
 
-선택한 모델을 처음 사용할 때 공식 체크포인트를 `ComfyUI/models/stt/whisper`에 자동 다운로드합니다. `large-v3` 파일은 약 2.9GB이고 실행 중 VRAM은 약 10GB, 기본 `large-v3-turbo`는 약 1.5GB와 6GB가 필요합니다. 다운로드 파일의 체크섬 검증은 공식 Whisper 로더가 수행합니다.
+Whisper 모델을 처음 사용할 때 공식 체크포인트를 `ComfyUI/models/stt/whisper`에 자동 다운로드합니다. `large-v3` 파일은 약 2.9GB이고 실행 중 VRAM은 약 10GB, 기본 `large-v3-turbo`는 약 1.5GB와 6GB가 필요합니다. 다운로드 파일의 체크섬 검증은 공식 Whisper 로더가 수행합니다.
+
+## GigaAM Multilingual-v2 (CPU)
+
+`gigaam_multilingual_v2_onnx`는 CPU에서 실행되어 후속 노드가 GPU 메모리를 사용할 수 있습니다. 바시키르어, 타타르어, 러시아어, 카자흐어, 영어 등 21개 언어를 지원합니다. 언어를 알면 직접 선택하고, 모르면 `auto`로 두세요. 자동 전사 결과에는 신뢰도, 감지 언어, 구간별 타임스탬프가 없습니다. 정확한 대사나 시간 정보는 `manual_transcript`에 입력할 수 있습니다.
+
+ONNX Runtime의 CPU 실행 공급자가 필요합니다. ONNX Runtime이 없는 경우 ComfyUI의 Python으로 `python -m pip install onnxruntime`을 실행하고 ComfyUI를 다시 시작하세요. 처음 실행하면 [고정된 INT8 모델](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) 파일 약 811 MB를 받습니다. Hugging Face Hub 캐시에 모델을 받은 뒤 ComfyUI를 시작하기 전에 `HF_HUB_OFFLINE=1`을 설정하면 오프라인으로 사용할 수 있습니다. 긴 녹음은 여러 구간으로 나누어 처리합니다.
 
 ## Smart Swap
 
@@ -21,7 +27,7 @@ CUDA 전사 전에 ComfyUI가 관리하는 모델을 먼저 내리고 캐시를 
 
 ## 정확한 가사·대사 직접 입력
 
-정확한 문구를 알고 있다면 텍스트 노드를 `manual_transcript`에 연결하세요. 연결하지 않거나 비워두면 기존처럼 Whisper 결과를 사용합니다.
+정확한 문구를 알고 있다면 텍스트 노드를 `manual_transcript`에 연결하세요. 연결하지 않거나 비워두면 선택한 모델의 전사 결과를 사용합니다.
 
 내용이 있으면 사용자가 입력한 문구가 최종 가사·대사의 기준이 되고, `transcript` 출력도 그 문구를 그대로 반환합니다. 다만 Whisper는 계속 실행해서 감지 언어, 신뢰도, 구간 시작·종료 시간을 대략적인 타이밍 참고 자료로 남깁니다. 구조화 문맥에서는 수동 문구와 자동 Whisper 결과를 서로 다른 데이터 블록으로 명확히 구분합니다.
 

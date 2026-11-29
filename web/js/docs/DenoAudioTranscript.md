@@ -1,6 +1,6 @@
 # (Deno) Audio Transcript
 
-Transcribes one ComfyUI `AUDIO` value locally with OpenAI Whisper. It returns structured transcript context, the effective transcript, and the original `AUDIO` unchanged.
+Transcribes one ComfyUI `AUDIO` value locally with OpenAI Whisper or GigaAM Multilingual-v2. It returns structured transcript context, the effective transcript, and the original `AUDIO` unchanged.
 
 ## Recommended settings
 
@@ -9,7 +9,15 @@ Transcribes one ComfyUI `AUDIO` value locally with OpenAI Whisper. It returns st
 - `model_after_run`: `Unload after run`
 - `manual_transcript` (optional socket): exact lyrics or dialogue supplied by the user
 
-The first use of a model downloads its official checkpoint into `ComfyUI/models/stt/whisper`. `large-v3` is about 2.9 GB and uses roughly 10 GB of VRAM while running; the default `large-v3-turbo` is about 1.5 GB and uses roughly 6 GB. The official Whisper loader verifies the downloaded checkpoint checksum.
+The first use of a Whisper model downloads its official checkpoint into `ComfyUI/models/stt/whisper`. `large-v3` is about 2.9 GB and uses roughly 10 GB of VRAM while running; the default `large-v3-turbo` is about 1.5 GB and uses roughly 6 GB. The official Whisper loader verifies the downloaded checkpoint checksum.
+
+## GigaAM Multilingual-v2 on CPU
+
+Choose `gigaam_multilingual_v2_onnx` to keep GPU memory available for the next node. This model supports 21 languages, including Bashkir, Tatar, Russian, Kazakh and English. Choose the known language or leave it on `auto`. GigaAM supplies formatted text. Its automatic result has unknown confidence and language and contains no segment timestamps. Connect exact lyrics or dialogue to `manual_transcript` when the wording or timing matters.
+
+GigaAM uses ONNX Runtime's CPU provider. If ONNX Runtime is missing, run `python -m pip install onnxruntime` using ComfyUI's Python, then restart ComfyUI. An existing ONNX Runtime installation with the CPU provider works as well. SentencePiece and the Hugging Face Hub client come with a standard ComfyUI installation.
+
+The first GigaAM run needs the [pinned INT8 package](https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/tree/2ba2f3882940b11703320abcbf3163b0247a57ef) (about 811 MB). It reuses the Hugging Face Hub cache. To run offline, cache the files once and set `HF_HUB_OFFLINE=1` before starting ComfyUI. Longer recordings are processed in sections. A known language hint or separate clips can help when the speaker switches languages.
 
 ## Smart Swap
 
@@ -21,7 +29,7 @@ The node never trims or rewrites the source audio. It downmixes mono/stereo inpu
 
 ## Optional exact lyrics or dialogue
 
-Connect a text node to `manual_transcript` when you already know the exact words. Leave it disconnected or blank to use Whisper normally.
+Connect a text node to `manual_transcript` when you already know the exact words. Leave it disconnected or blank to use the selected model’s transcript.
 
 When non-empty, the user text becomes the authoritative wording and the plain `transcript` output returns that exact text. Whisper still runs so its detected language, confidence, and segment start/end times remain available as approximate timing evidence. The structured context keeps the user wording and automatic Whisper result in separate, clearly labeled data blocks.
 

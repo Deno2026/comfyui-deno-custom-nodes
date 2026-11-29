@@ -135,11 +135,16 @@ def test_public_schema_registration_and_metadata(transcript_module):
     assert list(input_types["required"]) == ["audio", "model", "language", "model_after_run"]
     assert input_types["required"]["audio"] == ("AUDIO",)
     assert input_types["required"]["model"] == (
-        ["large-v3-turbo", "large-v3", "medium", "small"],
+        ["large-v3-turbo", "large-v3", "medium", "small", "gigaam_multilingual_v2_onnx"],
         {"default": "large-v3-turbo"},
     )
     assert input_types["required"]["language"] == (
-        ["auto", "Korean", "English", "Japanese", "Chinese"],
+        [
+            "auto", "Korean", "English", "Japanese", "Chinese", "Russian", "Kazakh",
+            "Kyrgyz", "Uzbek", "Belarusian", "French", "Spanish", "Bashkir", "Georgian",
+            "Armenian", "Romanian", "Turkmen", "Azerbaijani", "Tajik", "German",
+            "Italian", "Dutch", "Polish", "Portuguese", "Tatar",
+        ],
         {"default": "auto"},
     )
     assert input_types["required"]["model_after_run"] == (
