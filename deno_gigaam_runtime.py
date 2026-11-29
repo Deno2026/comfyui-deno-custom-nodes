@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 
@@ -65,6 +66,7 @@ _DEPENDENCY_HELP = (
     "GigaAM needs onnxruntime, sentencepiece, and huggingface_hub in ComfyUI's Python environment. "
     "See the GigaAM section in (Deno) Audio Transcript's help."
 )
+_SNAPSHOT_REPAIR_LOCK = Lock()
 
 
 def _verified_asset(path: Path, size: int, digest: str) -> bool:
@@ -80,9 +82,59 @@ def _verified_asset(path: Path, size: int, digest: str) -> bool:
     return checksum.hexdigest() == digest
 
 
+def _require_verified(path: Path, name: str, size: int, digest: str) -> Path:
+    if not _verified_asset(path, size, digest):
+        raise RuntimeError(f"GigaAM asset {name} failed verification for revision {MODEL_REVISION}.")
+    return path
+
+
+def _is_regular_snapshot(path: Path) -> bool:
+    return path.parent.resolve() == path.parent and path.is_file() and not path.is_symlink()
+
+
+def _repair_snapshot_file(snapshot: Path, name: str, size: int, digest: str) -> Path:
+    from huggingface_hub import hf_hub_download
+
+    with _SNAPSHOT_REPAIR_LOCK:
+        if _verified_asset(snapshot, size, digest):
+            return snapshot
+        if not _is_regular_snapshot(snapshot):
+            raise RuntimeError(f"GigaAM cache entry {name} changed before repair. Try again.")
+        # Some Hub versions refresh the blob but keep a stale regular snapshot file.
+        with TemporaryDirectory(prefix=".deno-gigaam-", dir=snapshot.parent) as directory:
+            replacement = Path(hf_hub_download(
+                MODEL_REPO_ID, name, revision=MODEL_REVISION, local_dir=directory, force_download=True,
+            ))
+            _require_verified(replacement, name, size, digest)
+            if _verified_asset(snapshot, size, digest):
+                return snapshot
+            if not _is_regular_snapshot(snapshot):
+                raise RuntimeError(f"GigaAM cache entry {name} changed during repair. Try again.")
+            replacement.replace(snapshot)
+    return snapshot
+
+
+def _download_asset(name: str, cached, size: int, digest: str) -> Path:
+    from huggingface_hub import hf_hub_download
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    cache_root = Path(HF_HUB_CACHE).expanduser().resolve()
+    repo = f"models--{MODEL_REPO_ID.replace('/', '--')}"
+    snapshot = cache_root / repo / "snapshots" / MODEL_REVISION / name
+    if isinstance(cached, str):
+        candidate = Path(cached)
+        if candidate.parent.resolve() / candidate.name == snapshot and _is_regular_snapshot(snapshot):
+            return _repair_snapshot_file(snapshot, name, size, digest)
+
+    path = Path(hf_hub_download(
+        MODEL_REPO_ID, name, revision=MODEL_REVISION, force_download=isinstance(cached, str),
+    ))
+    return _require_verified(path, name, size, digest)
+
+
 def _resolve_assets() -> dict[str, Path]:
     try:
-        from huggingface_hub import hf_hub_download, try_to_load_from_cache
+        from huggingface_hub import try_to_load_from_cache
         from huggingface_hub.constants import HF_HUB_OFFLINE
     except ImportError as exc:
         raise RuntimeError(_DEPENDENCY_HELP) from exc
@@ -98,13 +150,17 @@ def _resolve_assets() -> dict[str, Path]:
                 f"GigaAM asset {name} is missing or invalid in the offline Hugging Face cache. "
                 f"Cache {MODEL_REPO_ID} at revision {MODEL_REVISION} before running offline."
             )
-        path = Path(hf_hub_download(
-            MODEL_REPO_ID, name, revision=MODEL_REVISION, force_download=isinstance(cached, str),
-        ))
-        if not _verified_asset(path, size, digest):
-            raise RuntimeError(f"GigaAM asset {name} failed verification for revision {MODEL_REVISION}.")
-        assets[name] = path
+        assets[name] = _download_asset(name, cached, size, digest)
     return assets
+
+
+def _prepared_mono_audio(waveform, sample_rate):
+    import numpy as np
+
+    audio = np.asarray(waveform)
+    if sample_rate != SAMPLE_RATE or audio.ndim != 1 or audio.dtype != np.float32 or audio.size == 0:
+        raise ValueError("GigaAM expects non-empty mono float32 audio at 16 kHz.")
+    return audio
 
 
 def _pause_cut(audio):
@@ -222,9 +278,7 @@ class GigaAMRuntime:
         language = "kk" if language == "kz" else language
         if language not in LANGUAGE_CODES:
             raise ValueError(f"Unsupported GigaAM transcription language: {language!r}.")
-        audio = np.asarray(waveform)
-        if sample_rate != SAMPLE_RATE or audio.ndim != 1 or audio.dtype != np.float32 or audio.size == 0:
-            raise ValueError("GigaAM expects non-empty mono float32 audio at 16 kHz.")
+        audio = _prepared_mono_audio(waveform, sample_rate)
 
         model = None
         text_parts = []
