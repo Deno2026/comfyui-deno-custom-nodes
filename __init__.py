@@ -316,7 +316,8 @@ class DenoResolutionSetup:
             "required": {
                 "mode": (["Preset Ratio", "Manual Input", "Keep Input Ratio"], {"default": "Preset Ratio"}),
                 "ratio_preset": (COMMON_RATIOS, {"default": "16:9"}),
-                "megapixels": ("FLOAT", {"default": 1.0, "min": 0.01, "max": 10.0, "step": 0.01}),
+                # ComfyUI uses a smaller widget maximum when max is omitted.
+                "megapixels": ("FLOAT", {"default": 1.0, "min": 0.01, "max": sys.float_info.max, "step": 0.01}),
                 "width": ("INT", {"default": 1024, "min": 64, "max": 8192, "step": 8}),
                 "height": ("INT", {"default": 1024, "min": 64, "max": 8192, "step": 8}),
                 "divisible_by": (DIVISIBLE_BY_VALUES, {"default": "32"}),

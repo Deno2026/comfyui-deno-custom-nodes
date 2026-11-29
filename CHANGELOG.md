@@ -4,6 +4,11 @@ Public, user-facing release notes for Deno Custom Nodes.
 
 This file intentionally stays short. Detailed engineering notes belong in private/local handoff notes, not the public changelog.
 
+## 0.7.132 - 2026-11-30
+
+- `(Deno) Resize Box`: Megapixels is no longer capped at 10. Enter a larger value for bigger outputs; very large sizes need enough memory to process.
+- Nodes, inputs and saved workflows are unchanged.
+
 ## 0.7.131 - 2026-11-30
 
 - DENO node screens now appear on ComfyUI hosts that register node types late, when a node is first used (some cloud ComfyUI services). Before, those hosts showed only the plain widgets, for example Resize Box without its preview and Image Compare without its viewer.
