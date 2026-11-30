@@ -8,6 +8,11 @@ This file intentionally stays short. Detailed engineering notes belong in privat
 
 - Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe speech in 21 languages on CPU, leaving GPU memory available for the audio-reference workflow.
 
+## 0.7.133 - 2026-11-30
+
+- `(Deno) MiniMax H3 Tiled Sampler` now accepts latents that carry a noise mask instead of rejecting them. A latent whose audio is frozen with Set Latent Noise Mask (video 1, audio 0) runs as before; where the video mask is partly 0, those areas keep the original after every step. A mask that asks to redraw the audio is still refused with a clear message, because the tile path does not change audio.
+- Nodes, inputs, widgets and saved workflows are unchanged.
+
 ## 0.7.132 - 2026-11-30
 
 - `(Deno) Resize Box`: Megapixels is no longer capped at 10. Enter a larger value for bigger outputs; very large sizes need enough memory to process.

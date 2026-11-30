@@ -15,7 +15,7 @@ First pass: SamplerCustomAdvanced with SplitSigmas high_sigmas
 | --- | --- |
 | model | H3 model after LoRAs, sigma shift and any attention or memory nodes. H3-Optimizations sparse attention and memory optimization work in front of this node. ComfyUI's core `BlockSparseAttention` is rejected for now. |
 | positive | The same positive conditioning as the first pass. R2V reference images stay global; keyframe conditioning is cropped and prepared per tile. Regional conditioning and ControlNet are rejected. |
-| latent | Upscaled H3 video+audio latent without a noise mask. |
+| latent | Upscaled H3 video+audio latent. A noise mask may stay on it (for example from a sampler that held the audio with Set Latent Noise Mask): video 1 is redrawn and 0 is kept; the audio mask must be 0. |
 | sigmas | Only the final 1-3 steps of the first-pass schedule, for example `SplitSigmas` `low_sigmas`. |
 | seed | Noise that brings the upscaled latent back to the first of those sigmas. |
 | Tile width | Tile width in pixels, a multiple of 32. Default 896 (tested on 16GB). |
