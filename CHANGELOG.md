@@ -6,7 +6,7 @@ This file intentionally stays short. Detailed engineering notes belong in privat
 
 ## Unreleased
 
-- Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe speech in 21 languages on CPU, leaving GPU memory available for the audio-reference workflow.
+- Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe English, Russian and 19 other languages on CPU, leaving GPU memory available for the audio-reference workflow. [All 21 supported languages](web/js/docs/DenoAudioTranscript.md#gigaam-multilingual-v2-on-cpu).
 
 ## 0.7.133 - 2026-11-30
 

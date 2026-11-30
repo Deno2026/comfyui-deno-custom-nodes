@@ -13,7 +13,9 @@ The first use of a Whisper model downloads its official checkpoint into `ComfyUI
 
 ## GigaAM Multilingual-v2 on CPU
 
-Choose `gigaam_multilingual_v2_onnx` to keep GPU memory available for the next node. This model supports 21 languages, including Bashkir, Tatar, Russian, Kazakh and English. Choose the known language or leave it on `auto`. GigaAM supplies formatted text. Its automatic result has unknown confidence and language and contains no segment timestamps. Connect exact lyrics or dialogue to `manual_transcript` when the wording or timing matters.
+Choose `gigaam_multilingual_v2_onnx` to keep GPU memory available for the next node. Choose the known language or leave it on `auto`. GigaAM supplies formatted text. Its automatic result has unknown confidence and language and contains no segment timestamps. Connect exact lyrics or dialogue to `manual_transcript` when the wording or timing matters.
+
+Supported languages (21): English, Russian, Armenian, Azerbaijani, Bashkir, Belarusian, Dutch, French, Georgian, German, Italian, Kazakh, Kyrgyz, Polish, Portuguese, Romanian, Spanish, Tajik, Tatar, Turkmen, and Uzbek.
 
 GigaAM uses ONNX Runtime's CPU provider. If ONNX Runtime is missing, run `python -m pip install onnxruntime` using ComfyUI's Python, then restart ComfyUI. An existing ONNX Runtime installation with the CPU provider works as well. SentencePiece and the Hugging Face Hub client come with a standard ComfyUI installation.
 
