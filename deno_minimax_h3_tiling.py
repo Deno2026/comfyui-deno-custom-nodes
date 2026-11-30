@@ -124,6 +124,8 @@ def consensus_euler(
     reverse_tiles=False,
     on_step: Callable[[int, torch.Tensor], None] | None = None,
     check_interrupt: Callable[[], None] | None = None,
+    video_mask: torch.Tensor | None = None,
+    keep_state: Callable[[float], torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return CPU video + unchanged audio after 1--3 deterministic Euler steps.
 
@@ -132,6 +134,11 @@ def consensus_euler(
     velocity/noise or a next-sigma state. The adapter owns model-space conversion,
     noise scaling (once), frozen-audio conditioning and GPU transfers. The full
     temporal extent stays in each tile. No temporal splitting or model I/O occurs.
+
+    video_mask (0..1, broadcastable to the video) is the latent noise mask: 1 is
+    redrawn, 0 is kept. After every global update the kept part is set back to
+    keep_state(next_sigma) -- the original latent noised to that sigma, as the
+    native sampler does with a noise mask -- so it ends as the original at sigma 0.
     """
     if initial_video.ndim != 5 or not initial_video.is_floating_point():
         raise ValueError("Video must be floating point [B,C,T,H,W]")
@@ -144,6 +151,14 @@ def consensus_euler(
         raise ValueError("Supply 1--3 steps as 2--4 finite sigmas")
     if schedule[-1] != 0 or any(a <= b for a, b in zip(schedule, schedule[1:])):
         raise ValueError("Sigmas must strictly decrease from positive values to zero")
+    if (video_mask is None) != (keep_state is None):
+        raise ValueError("A video noise mask needs keep_state, and keep_state needs a mask")
+    if video_mask is not None:
+        video_mask = video_mask.detach().to(device="cpu", dtype=torch.float32)
+        try:
+            torch.broadcast_shapes(video_mask.shape, initial_video.shape)
+        except RuntimeError as error:
+            raise ValueError("Video noise mask does not match the video latent") from error
     tiles = make_tiles(*initial_video.shape[-2:], tile_h, tile_w, overlap_h, overlap_w)
     if reverse_tiles:
         tiles = tuple(reversed(tiles))
@@ -176,6 +191,9 @@ def consensus_euler(
             prediction.div_(weights)
             # One global update, after *all* tiles have predicted this sigma.
             x = x + ((x - prediction) / sigma) * (next_sigma - sigma)
+            if video_mask is not None:
+                kept = keep_state(next_sigma).detach().to(device="cpu", dtype=torch.float32)
+                x = x * video_mask + kept * (1 - video_mask)
             if on_step is not None:
                 on_step(step, x.clone())
     return x.to(dtype=initial_video.dtype), audio

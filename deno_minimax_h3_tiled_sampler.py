@@ -36,7 +36,8 @@ except ImportError:
 CATEGORY = "Deno/MiniMax H3"
 DESCRIPTION = ("Finishes an upscaled MiniMax H3 latent in tiles of the size you set. At every step all "
                "tiles read the same frame and are blended before one shared update, so tiles stay "
-               "consistent. The model loads once for all tiles. Original audio is kept. Apply attention "
+               "consistent. The model loads once for all tiles. Original audio is kept. A noise mask is "
+               "honored: video 1 is redrawn and 0 is kept; the audio mask must be 0. Apply attention "
                "and memory nodes before this node.")
 
 
@@ -51,9 +52,34 @@ def streams(latent):
         raise ValueError("Expected an H3 audio latent [1,32,2,T]")
     if video.shape[-2] % 2 or video.shape[-1] % 2:
         raise ValueError("H3 latent width and height must be multiples of 32 px")
-    if "noise_mask" in latent:
-        raise ValueError("Connect a finished LATENT without a noise mask")
-    return video.detach().cpu(), audio.detach().cpu()
+    return video.detach().cpu(), audio.detach().cpu(), video_noise_mask(latent, video, audio)
+
+
+def video_noise_mask(latent, video, audio):
+    """The latent's noise mask as a video mask, or None when the whole video is redrawn.
+
+    A latent that left a sampler whose audio was held with SetLatentNoiseMask still
+    carries that mask (video 1, audio 0) -- the same thing this node always does, so
+    it samples as is. A partial video mask redraws only where it is 1. Audio is
+    always kept unchanged here, so an audio mask that asks to redraw audio is refused.
+    """
+    mask = latent.get("noise_mask")
+    if mask is None:
+        return None
+    if getattr(mask, "is_nested", False):
+        parts = mask.unbind()
+        if len(parts) != 2:
+            raise ValueError("Expected a video+audio noise mask")
+        video_mask, audio_mask = parts
+        if audio_mask is not None and float(audio_mask.detach().float().abs().max()) > 1e-6:
+            raise ValueError("The tiled sampler keeps the audio unchanged: use an audio noise mask of 0 "
+                             "(as SetLatentNoiseMask on the audio does) or none")
+    else:
+        video_mask = mask
+    video_mask = comfy.utils.reshape_mask(video_mask.detach().float().cpu(), video.shape).clamp(0, 1)
+    if float(video_mask.min()) >= 1 - 1e-6:
+        return None
+    return video_mask
 
 
 def peak_reset():
@@ -172,7 +198,8 @@ class DenoMiniMaxH3TiledSampler(io.ComfyNode):
                 io.Model.Input("model", tooltip="H3 model after LoRAs, sigma shift and any attention or memory nodes."),
                 io.Conditioning.Input("positive", tooltip="The same positive conditioning as the first pass."),
                 io.Latent.Input("latent", tooltip="Upscaled H3 video+audio latent (for example from MiniMax H3 "
-                                                  "Latent Upscale With Model)."),
+                                                  "Latent Upscale With Model). A noise mask may stay on it: video 1 "
+                                                  "is redrawn, 0 is kept; the audio mask must be 0."),
                 io.Sigmas.Input("sigmas", tooltip="The final 1-3 steps of the first-pass schedule, "
                                                   "for example SplitSigmas low_sigmas."),
                 io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff, control_after_generate=True,
@@ -191,7 +218,7 @@ class DenoMiniMaxH3TiledSampler(io.ComfyNode):
 
     @classmethod
     def sample(cls, model, positive, latent, sigmas, seed, tile_width, tile_height, overlap_x, overlap_y):
-        video, audio = streams(latent)
+        video, audio, video_mask = streams(latent)
         schedule = schedule_from_sigmas(sigmas.flatten().cpu())
         (tile_h, tile_w), (overlap_h, overlap_w) = tile_layout(int(tile_width), int(tile_height),
                                                                int(overlap_x), int(overlap_y))
@@ -274,9 +301,15 @@ class DenoMiniMaxH3TiledSampler(io.ComfyNode):
                   f"sigma={sigma:.6f} seconds={tile_timings[-1]}", flush=True)
             return prediction
 
+        def keep_state(sigma):
+            # The original latent noised to sigma, computed like the starting state.
+            return sampling.noise_scaling(torch.tensor(sigma, device=device), noise_video.to(device),
+                                          clean.to(device), False).cpu()
+
         def solve():
             return consensus_euler(initial, audio, schedule, predict, **layout,
-                                   check_interrupt=mm.throw_exception_if_processing_interrupted)
+                                   check_interrupt=mm.throw_exception_if_processing_interrupted,
+                                   video_mask=video_mask, keep_state=None if video_mask is None else keep_state)
 
         if retained:
             def in_session(native_predict):

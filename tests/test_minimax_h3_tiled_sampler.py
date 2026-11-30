@@ -292,3 +292,53 @@ def test_pack_decoration_keeps_the_versioned_schema_description_single():
     decorate_node_classes({"SchemaNode": SchemaNode})
     assert SchemaNode.DESCRIPTION == once
     assert SchemaNode.INPUT_TYPES() == {"required": {"tile_width": ("INT", {"default": 896, "tooltip": "Tile width."})}}
+
+
+@requires_real_torch
+def test_video_mask_keeps_the_masked_out_part_and_redraws_the_rest():
+    x = torch.linspace(-1, 1, 2 * 8 * 12).reshape(1, 1, 2, 8, 12)
+    audio = torch.zeros(1, 4, 4)
+    layout = dict(tile_h=6, tile_w=8, overlap_h=2, overlap_w=4)
+    original = torch.full_like(x, 0.25)
+
+    def keep_state(sigma):
+        return original * (1 - sigma) + x * sigma
+
+    predict = lambda v, a, s, t: torch.ones_like(v) * 0.75
+    mask = torch.zeros(1, 1, 1, 8, 12)
+    mask[..., :, 6:] = 1
+    free, _ = consensus_euler(x, audio, (0.6, 0.3, 0), predict, **layout)
+    masked, _ = consensus_euler(x, audio, (0.6, 0.3, 0), predict, video_mask=mask, keep_state=keep_state, **layout)
+    torch.testing.assert_close(masked[..., 6:], free[..., 6:])
+    torch.testing.assert_close(masked[..., :6], original[..., :6])
+    with pytest.raises(ValueError, match="keep_state"):
+        consensus_euler(x, audio, (0.6, 0), predict, video_mask=mask, **layout)
+
+
+@requires_real_torch
+def test_streams_takes_a_held_audio_mask_and_refuses_an_audio_redraw(monkeypatch):
+    module = _load_sampler_module(monkeypatch)
+    module.comfy.utils.reshape_mask = lambda mask, shape: torch.nn.functional.interpolate(
+        mask.reshape(1, 1, *mask.shape[-3:]), size=tuple(shape[2:])).expand(tuple(shape))
+
+    class Nested:
+        is_nested = True
+
+        def __init__(self, parts):
+            self.parts = parts
+
+        def unbind(self):
+            return tuple(self.parts)
+
+    video, audio = torch.zeros(1, 24, 3, 4, 6), torch.zeros(1, 32, 2, 5)
+    samples = Nested([video, audio])
+    # A sampler that held the audio with SetLatentNoiseMask leaves video 1 / audio 0 on its output.
+    _, _, mask = module.streams({"samples": samples,
+                                 "noise_mask": Nested([torch.ones(1, 1, 3, 4, 6), torch.zeros(1, 1, 2, 5)])})
+    assert mask is None
+    half = torch.ones(1, 1, 3, 4, 6)
+    half[..., :3] = 0
+    _, _, mask = module.streams({"samples": samples, "noise_mask": Nested([half, torch.zeros(1, 1, 2, 5)])})
+    assert mask is not None and tuple(mask.shape) == tuple(video.shape) and float(mask.min()) == 0
+    with pytest.raises(ValueError, match="audio"):
+        module.streams({"samples": samples, "noise_mask": Nested([torch.ones(1, 1, 3, 4, 6), torch.ones(1, 1, 2, 5)])})

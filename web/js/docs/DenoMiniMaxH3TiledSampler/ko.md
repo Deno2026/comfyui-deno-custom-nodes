@@ -15,7 +15,7 @@
 | --- | --- |
 | model | LoRA, sigma shift, 어텐션·메모리 노드를 거친 H3 모델입니다. H3-Optimizations의 sparse attention과 memory optimization은 이 노드 앞에 둡니다. ComfyUI 코어 `BlockSparseAttention`은 아직 거절합니다. |
 | positive | 1차 패스와 같은 positive conditioning입니다. R2V 참조 이미지는 전체 화면 기준 그대로, 키프레임 conditioning은 조각마다 잘라 준비합니다. 영역 conditioning과 ControlNet은 거절합니다. |
-| latent | noise mask가 없는 확대된 H3 영상+오디오 latent입니다. |
+| latent | 확대된 H3 영상+오디오 latent입니다. noise mask가 붙어 있어도 됩니다(예: Set Latent Noise Mask로 오디오를 고정한 샘플러의 출력) — 영상은 1인 곳을 다시 그리고 0인 곳을 그대로 두며, 오디오 마스크는 0이어야 합니다. |
 | sigmas | 1차 스케줄의 마지막 1~3스텝만 연결합니다(예: `SplitSigmas`의 `low_sigmas`). |
 | seed | 확대된 latent에 그 스케줄의 첫 sigma만큼 노이즈를 다시 입힐 때 쓰는 값입니다. |
 | Tile width | 조각 가로 픽셀, 32의 배수입니다. 기본 896(16GB에서 시험). |
