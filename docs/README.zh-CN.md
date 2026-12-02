@@ -354,7 +354,7 @@ First pass: SamplerCustomAdvanced with SplitSigmas high_sigmas
 
 - `model`：已经过 LoRA、sigma shift 以及任何注意力或内存节点处理的 H3 模型。H3-Optimizations 的稀疏注意力和内存优化可放在本节点之前使用。ComfyUI 核心的 `BlockSparseAttention` 目前会被拒绝并给出提示。
 - `positive`：与第一阶段相同的 positive conditioning。R2V 参考图像保持全局有效。关键帧 conditioning 会按每个分块裁剪并分别准备。区域 conditioning 和 ControlNet 会被拒绝。
-- `latent`：放大后的 H3 latent，不带 noise mask。
+- `latent`：放大后的 H3 latent。noise mask 为可选输入。从 v0.7.133 起，视频遮罩为 `0` 的区域会保留，为 `1` 的区域会重新采样。采样器会保留输入音频。音频遮罩可省略或设为 `0`。要求重新采样音频的遮罩会被拒绝。
 - `sigmas`：仅取第一阶段 schedule 的最后 1-3 步，例如 `SplitSigmas` 的 `low_sigmas`。其他 schedule 会被拒绝并给出提示。
 - `seed`：用于把放大后的 latent 带回这些 sigma 中第一个的噪声。
 - `Tile width`、`Tile height`、`Overlap X`、`Overlap Y`：以 32 的倍数表示的像素尺寸。重叠必须小于分块。分块数量由帧尺寸决定。分块不小于帧时，会整帧一次运行。

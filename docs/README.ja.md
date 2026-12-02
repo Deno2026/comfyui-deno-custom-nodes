@@ -354,7 +354,7 @@ First pass: SamplerCustomAdvanced with SplitSigmas high_sigmas
 
 - `model`: LoRA、sigma shift、attention やメモリ関連のノードを通した後の H3 モデルです。H3-Optimizations の sparse attention とメモリ最適化は、このノードの手前で動作します。ComfyUI コアの `BlockSparseAttention` は、今のところメッセージ付きで拒否されます。
 - `positive`: 最初のパスと同じ positive conditioning です。R2V の参照画像はグローバルのままです。keyframe conditioning は tile ごとに切り出され、tile ごとに準備されます。regional conditioning と ControlNet は拒否されます。
-- `latent`: アップスケールした H3 latent です。noise mask は付けません。
+- `latent`: アップスケールした H3 latent です。noise mask は任意です。v0.7.133 以降、映像マスクの `0` の領域は保持し、`1` の領域は再サンプリングします。サンプラーは入力音声をそのまま保持します。音声マスクは省略するか、`0` に設定してください。音声の再サンプリングを指定するマスクは拒否されます。
 - `sigmas`: 最初のパスのスケジュールの最後の1〜3 step のみを渡します。たとえば `SplitSigmas` の `low_sigmas` です。他のスケジュールは、ヒント付きで拒否されます。
 - `seed`: アップスケールした latent を、それらの sigma の最初の値まで戻すノイズです。
 - `Tile width`, `Tile height`, `Overlap X`, `Overlap Y`: 32 の倍数のピクセルサイズです。overlap は tile より小さくする必要があります。tile の数はフレームサイズから決まります。フレーム以上の大きさの tile は、フレームを1つのまとまりで処理します。

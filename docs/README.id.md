@@ -354,7 +354,7 @@ First pass: SamplerCustomAdvanced with SplitSigmas high_sigmas
 
 - `model`: model H3 setelah LoRA, sigma shift, dan node attention atau memori apa pun. Sparse attention dan optimasi memori dari H3-Optimizations bekerja di depan node ini. `BlockSparseAttention` inti ComfyUI untuk sementara ditolak dengan pesan.
 - `positive`: conditioning positive yang sama dengan pass pertama. Gambar referensi R2V tetap global. Conditioning keyframe dipotong untuk setiap tile dan disiapkan per tile. Conditioning regional dan ControlNet ditolak.
-- `latent`: latent H3 yang sudah di-upscale, tanpa noise mask.
+- `latent`: latent H3 yang sudah di-upscale. Noise mask bersifat opsional. Sejak v0.7.133, mask video mempertahankan area bernilai `0` dan melakukan sampling ulang pada area bernilai `1`. Sampler mempertahankan audio masukan. Biarkan mask audio kosong atau atur nilainya ke `0`. Mask yang meminta sampling ulang pada audio akan ditolak.
 - `sigmas`: hanya 1-3 langkah terakhir dari jadwal pass pertama, misalnya `low_sigmas` dari `SplitSigmas`. Jadwal lain ditolak disertai petunjuk.
 - `seed`: noise yang mengembalikan latent hasil upscale ke sigma pertama dari langkah-langkah tersebut.
 - `Tile width`, `Tile height`, `Overlap X`, `Overlap Y`: ukuran piksel dalam kelipatan 32. Overlap harus lebih kecil dari tile. Jumlah tile mengikuti ukuran frame. Tile yang sama besar atau lebih besar dari frame memproses frame tersebut sekaligus.

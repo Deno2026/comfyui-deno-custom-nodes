@@ -354,7 +354,7 @@ First pass: SamplerCustomAdvanced with SplitSigmas high_sigmas
 
 - `model`: el modelo H3 tras los LoRAs, el desplazamiento sigma y cualquier nodo de atención o memoria. La atención dispersa y la optimización de memoria de H3-Optimizations funcionan antes de este nodo. Por ahora se rechaza con un mensaje el `BlockSparseAttention` del núcleo de ComfyUI.
 - `positive`: el mismo conditioning positive que en el primer pase. Las imágenes de referencia R2V siguen siendo globales. El conditioning de keyframes se recorta para cada mosaico y se prepara por mosaico. El conditioning regional y ControlNet se rechazan.
-- `latent`: el latent H3 ampliado, sin máscara de ruido.
+- `latent`: el latent H3 ampliado. La máscara de ruido es opcional. Desde la versión v0.7.133, la máscara de vídeo conserva las regiones con valor `0` y vuelve a muestrear las regiones con valor `1`. El sampler conserva el audio de entrada. Omite la máscara de audio o ajusta su valor a `0`. Se rechazan las máscaras que solicitan volver a muestrear el audio.
 - `sigmas`: solo los últimos 1-3 pasos del schedule del primer pase, por ejemplo `low_sigmas` de `SplitSigmas`. Otros schedules se rechazan con una indicación.
 - `seed`: el ruido que lleva el latent ampliado de vuelta al primero de esos sigmas.
 - `Tile width`, `Tile height`, `Overlap X`, `Overlap Y`: tamaños en píxeles, en múltiplos de 32. Los solapes deben ser menores que el mosaico. El número de mosaicos se deduce del tamaño del fotograma. Un mosaico igual o mayor que el fotograma lo ejecuta de una sola pieza.
