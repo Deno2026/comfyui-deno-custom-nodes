@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { MISSING_IMAGE_CARD_BORDER, createMissingImageNotice, setMissingImageNoticeDisabled } from "./deno_missing_image_notice.js";
 
 const ADVANCED_NODE = "DenoAdvancedImageSourceLoader";
 const MIN_SIZE = [520, 620];
@@ -236,9 +237,13 @@ function setupAdvancedImageSourceLoader(node) {
         if (name) {
             name.style.color = isDisabled ? "#b6c9b9" : "#d9ffe5";
         }
+        const missingNotice = card.querySelector("[data-deno-missing-image]");
+        if (missingNotice) {
+            setMissingImageNoticeDisabled(missingNotice, isDisabled);
+        }
         const disabledPill = card.querySelector("[data-deno-disabled-pill]");
         if (disabledPill) {
-            disabledPill.style.display = isDisabled ? "block" : "none";
+            disabledPill.style.display = isDisabled && !missingNotice ? "block" : "none";
         }
     }
 
@@ -352,9 +357,19 @@ function setupAdvancedImageSourceLoader(node) {
             image.style.cssText = "width:100%; height:100%; object-fit:contain; opacity:1; pointer-events:none;";
             image.onload = () => applyMasonrySpanForImage(card, image);
             setImagePreviewSources(image, previewUrls, () => {
-                preview.textContent = `${getSourceKind(path)} · preview unavailable`;
-                preview.title = previewFailureHint(path);
+                // No picture under this name on this PC: say so and what to do next.
                 image.remove();
+                const notice = createMissingImageNotice(path, { disabled: card.dataset.denoDisabled === "true" });
+                if (notice.dataset.denoMissingImage === "missing") {
+                    card.style.borderColor = MISSING_IMAGE_CARD_BORDER;
+                }
+                preview.textContent = "";
+                preview.title = "";
+                preview.appendChild(notice);
+                const pill = card.querySelector("[data-deno-disabled-pill]");
+                if (pill) {
+                    pill.style.display = "none";
+                }
             });
             preview.appendChild(image);
         } else {

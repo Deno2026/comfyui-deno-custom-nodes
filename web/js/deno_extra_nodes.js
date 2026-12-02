@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 import "./deno_minimax_h3_acc_loader_migration.js";
 import "./deno_text_encoder_unload.js";
 import { setupH3AudioPanel } from "./deno_minimax_h3_audio.js";
+import { MISSING_IMAGE_CARD_BORDER, createMissingImageNotice, setMissingImageNoticeDisabled } from "./deno_missing_image_notice.js";
 
 const LOADER_NODE = "DenoMultiImageLoader";
 const H3_REFERENCE_LOADER_NODE = "DenoMiniMaxH3ReferenceImageLoader";
@@ -1071,7 +1072,11 @@ function setupMultiImageLoader(node, options = {}) {
             card.setAttribute("aria-pressed", String(!isDisabled));
             card.title = `${card.dataset.path}\nClick to ${isDisabled ? "enable" : "disable"}`;
             card.querySelector("img").style.opacity = isDisabled ? "0.78" : "1";
-            card.querySelector("[data-deno-disabled-pill]").style.display = isDisabled ? "block" : "none";
+            const missingNotice = card.querySelector("[data-deno-missing-image]");
+            card.querySelector("[data-deno-disabled-pill]").style.display = isDisabled && !missingNotice ? "block" : "none";
+            if (missingNotice) {
+                setMissingImageNoticeDisabled(missingNotice, isDisabled);
+            }
             const badge = card.querySelector("[data-deno-output-index]");
             badge.textContent = isDisabled ? "" : String(++outputIndex);
             badge.style.display = isDisabled ? "none" : "block";
@@ -1202,6 +1207,20 @@ function setupMultiImageLoader(node, options = {}) {
         `;
 
         const image = document.createElement("img");
+        // No picture under this name on this PC: say so instead of a broken-image icon.
+        // The <img> stays (hidden) because state sync and the card menu read it.
+        const showMissingImage = () => {
+            image.style.display = "none";
+            const notice = createMissingImageNotice(path, { disabled: card.dataset.denoDisabled === "true", overlay: true });
+            if (notice.dataset.denoMissingImage === "missing") {
+                card.style.borderColor = MISSING_IMAGE_CARD_BORDER;
+            }
+            card.insertBefore(notice, image.parentElement === card ? image.nextSibling : card.firstElementChild);
+            const pill = card.querySelector("[data-deno-disabled-pill]");
+            if (pill) {
+                pill.style.display = "none";
+            }
+        };
         if (preserveCardAspectRatio) {
             const applySourceAspectRatio = () => {
                 const layout = resolveLoaderAspectCardLayout(image.naturalWidth, image.naturalHeight, cardPreviewHeight);
@@ -1214,12 +1233,12 @@ function setupMultiImageLoader(node, options = {}) {
             };
             image.addEventListener("load", applySourceAspectRatio);
             image.decoding = "async";
-            setInputImageSource(image, path);
+            setInputImageSource(image, path, showMissingImage);
             if (image.complete) {
                 applySourceAspectRatio();
             }
         } else {
-            setInputImageSource(image, path);
+            setInputImageSource(image, path, showMissingImage);
         }
         image.style.cssText = `display:block; width:100%; height:100%; object-fit:${preserveCardAspectRatio ? "contain" : "cover"}; pointer-events:none;`;
 
@@ -2131,14 +2150,17 @@ function createInputImageViewUrls(path) {
     return Array.from(new Set(urls)).map((url) => withInputPreviewVersion(url, path));
 }
 
-function setInputImageSource(image, path) {
+function setInputImageSource(image, path, onExhausted = undefined) {
     const urls = createInputImageViewUrls(path);
     let urlIndex = 0;
     image.onerror = () => {
         urlIndex += 1;
         if (urlIndex < urls.length) {
             image.src = urls[urlIndex];
+            return;
         }
+        image.onerror = null;
+        onExhausted?.();
     };
     image.src = urls[urlIndex] || "";
 }
