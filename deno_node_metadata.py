@@ -94,11 +94,11 @@ NODE_INPUT_TOOLTIPS = {
         "acc_lora": "Official Alibaba MiniMax-H3 Acc-LoRA. Match FL2VA with FL2VA/T2VA and Ref2VA with Ref2VA.",
     },
     "DenoAudioTranscript": {
-        "audio": "Source mono or stereo audio to transcribe locally. The node downmixes it to mono and resamples it to 16 kHz for Whisper.",
-        "model": "Local Whisper model size. large-v3 prioritizes lyric and difficult-speech accuracy; large-v3-turbo is the faster default. The official checkpoint downloads on first use to ComfyUI/models/stt/whisper.",
-        "language": "Choose a known language or let Whisper detect it automatically.",
-        "model_after_run": "CUDA Smart Swap unloads ComfyUI models before transcription. Unload also releases Whisper afterward; Keep loaded is an advanced repeated-run option.",
-        "manual_transcript": "Optional exact lyrics or dialogue. When non-empty, this wording is authoritative while Whisper still runs to provide approximate segment timing.",
+        "audio": "Source mono or stereo audio to transcribe locally. The node prepares mono 16 kHz audio for the selected model.",
+        "model": "large-v3-turbo is the default Whisper model. Select gigaam_multilingual_v2_onnx for GigaAM Multilingual-v2 INT8 on CPU. Model weights download on first use.",
+        "language": "Choose a hint supported by the selected model. Auto uses Whisper language detection or GigaAM's default language conditioning.",
+        "model_after_run": "Unload after run releases the selected model. Keep loaded retains it for repeat runs of this node. CUDA Whisper uses Smart Swap before transcription.",
+        "manual_transcript": "Optional exact lyrics or dialogue. When non-empty, this wording is authoritative. Automatic transcription remains separate evidence.",
     },
     "DenoAudioAnalysisFinalize": {
         "analysis": "Raw Gemma 4 audio analysis from Text Generate. Reasoning chatter is removed and only the supported analysis fields are kept.",
@@ -345,9 +345,9 @@ NODE_OUTPUT_TOOLTIPS = {
         "MiniMax H3 model patched with the selected Alibaba Acc-LoRA and dynamically scheduled PDD output heads.",
     ),
     "DenoAudioTranscript": (
-        "Structured transcript data with requested/detected language, timestamped segments, and a heuristic confidence band for an LLM prompt builder.",
-        "Effective plain transcript: the exact user-supplied lyrics or dialogue when provided, otherwise the Whisper transcript.",
-        "The original source AUDIO unchanged, for a guaranteed Whisper-before-Gemma Smart Swap chain.",
+        "Structured transcript data for an LLM prompt builder. Whisper can supply approximate segment times and a confidence estimate. GigaAM supplies transcript text.",
+        "Effective plain transcript: the exact user-supplied lyrics or dialogue when provided, otherwise the automatic transcript.",
+        "The original source AUDIO unchanged, for use in downstream audio nodes after transcription.",
     ),
     "DenoAudioAnalysisFinalize": (
         "Canonical-order supported audio-analysis fields with Gemma reasoning and unrelated chatter removed.",

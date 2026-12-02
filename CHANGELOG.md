@@ -4,6 +4,10 @@ Public, user-facing release notes for Deno Custom Nodes.
 
 This file intentionally stays short. Detailed engineering notes belong in private/local handoff notes, not the public changelog.
 
+## Unreleased
+
+- Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe English, Russian and 19 other languages on CPU, leaving GPU memory available for the audio-reference workflow. [All 21 supported languages](web/js/docs/DenoAudioTranscript.md#gigaam-multilingual-v2-on-cpu).
+
 ## 0.7.134 - 2026-12-02
 
 - `(Deno) Multi Image Loader`, `(Deno) MiniMax H3 Multi Reference Image Loader` and `(Deno) Advanced Image Source Loader`: a card whose image is not in this PC's ComfyUI input folder (for example in a workflow saved on another PC) now says **Missing file** with the next step, **Re-add via Upload**, instead of showing a broken-image icon. Hover the card to see the file name. A TIFF image, which the browser cannot preview, shows **No preview**.
