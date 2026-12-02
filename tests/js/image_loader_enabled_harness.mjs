@@ -164,6 +164,10 @@ async function createRuntime(spec, { uploads = false } = {}) {
     };
   }
   Object.assign(window, { setTimeout: context.setTimeout, clearTimeout: context.clearTimeout });
+  // The loaders import the shared missing-file notice; this harness strips imports,
+  // so the module runs first in the same context with its exports as plain functions.
+  const noticeFile = path.join(repoRoot, "web/js/deno_missing_image_notice.js");
+  vm.runInNewContext(fs.readFileSync(noticeFile, "utf8").replace(/^export /gm, ""), context, { filename: noticeFile });
   const filename = path.join(repoRoot, "web/js", spec.script);
   const source = fs.readFileSync(filename, "utf8").replace(/^import .*;\r?\n/gm, "");
   vm.runInNewContext(source, context, { filename });
@@ -492,6 +496,61 @@ for (const spec of cases) {
   assert.notEqual(second, first, `${label}: uploading the same name again must request the new file`);
   assert.deepEqual(savedPaths(node), ["flower.png"], `${label}: the saved path stays the plain name`);
   assert.deepEqual(runtime.uploadRequests, ["flower.png", "flower.png"]);
+  node.onRemoved?.();
+}
+
+// A workflow saved on another PC can name a picture this PC does not have. Once
+// every preview address fails, the card says so and what to do instead of the
+// browser's broken-image icon. The saved lists and output numbers stay as they are.
+for (const spec of cases) {
+  const runtime = await createRuntime(spec);
+  const label = `${spec.name} missing file`;
+  const saved = ["gone.png", "off.png", "kept.png", "scan.tif"];
+  const node = await runtime.create(saved, ["off.png"]);
+  const images = new Map(saved.map((imagePath) => [imagePath, card(node, imagePath).querySelector("img")]));
+  const fail = (imagePath) => {
+    const image = images.get(imagePath);
+    for (let attempt = 0; image.onerror && attempt < 20; attempt += 1) image.onerror();
+    assert.equal(image.onerror, null, `${label}: ${imagePath} stops retrying after the last address`);
+  };
+  const notice = (imagePath) => card(node, imagePath).querySelector("[data-deno-missing-image]");
+  const words = (imagePath) => notice(imagePath)?.children.map((element) => element.textContent);
+  const pillShown = (imagePath) => card(node, imagePath).querySelector("[data-deno-disabled-pill]").style.display !== "none";
+
+  assert.equal(notice("gone.png"), null, `${label}: no notice while the preview may still load`);
+  for (const imagePath of ["gone.png", "off.png", "scan.tif"]) fail(imagePath);
+  await runtime.flush();
+
+  assert.deepEqual(words("gone.png"), ["Missing file", "Re-add via Upload"], `${label}: names the problem and the next step`);
+  assert.equal(notice("gone.png").dataset.denoMissingImage, "missing");
+  assert.match(notice("gone.png").title, /gone\.png[\s\S]*input folder[\s\S]*Upload/, `${label}: the tooltip gives the file and the fix`);
+  if (spec.name === "Advanced") {
+    assert.equal(card(node, "gone.png").querySelector("img"), null, `${label}: the broken image is removed`);
+  } else {
+    assert.equal(images.get("gone.png").style.display, "none", `${label}: the broken image is hidden`);
+    assert.equal(card(node, "gone.png").querySelector("img"), images.get("gone.png"),
+      `${label}: the hidden image stays for state sync and the card menu`);
+  }
+  assert.deepEqual(words("off.png"), ["Missing file", "Disabled"], `${label}: a disabled missing card says Disabled`);
+  assert.equal(pillShown("off.png"), false, `${label}: the Disabled pill does not cover the notice`);
+  assert.deepEqual(words("scan.tif"), ["No preview", "TIFF"], `${label}: a TIFF the browser cannot draw is not called missing`);
+  assert.equal(notice("scan.tif").dataset.denoMissingImage, "no-preview");
+  assert.match(String(card(node, "gone.png").style.borderColor), /255,\s*150,\s*150/, `${label}: a missing file marks its card`);
+  assert.doesNotMatch(String(card(node, "scan.tif").style.borderColor || ""), /255,\s*150,\s*150/,
+    `${label}: an existing TIFF is not marked as a problem`);
+  assert.equal(notice("kept.png"), null, `${label}: a loaded picture keeps its card as before`);
+
+  card(node, "gone.png").click();
+  await runtime.flush();
+  assert.deepEqual(words("gone.png"), ["Missing file", "Disabled"], `${label}: disabling updates the notice`);
+  assert.equal(pillShown("gone.png"), false, `${label}: disabling a missing card keeps the pill hidden`);
+  card(node, "gone.png").click();
+  await runtime.flush();
+  assert.deepEqual(words("gone.png"), ["Missing file", "Re-add via Upload"], `${label}: re-enabling restores the next step`);
+  assert.deepEqual(cards(node).map((entry) => entry.querySelector("[data-deno-output-index]")?.textContent),
+    ["1", "", "2", "3"], `${label}: missing cards keep their output numbers`);
+  assert.deepEqual(savedPaths(node), saved, `${label}: the saved list is unchanged`);
+  assert.deepEqual(savedPaths(node, "disabled_image_paths"), ["off.png"], `${label}: the disabled list is unchanged`);
   node.onRemoved?.();
 }
 

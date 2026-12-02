@@ -8,6 +8,11 @@ This file intentionally stays short. Detailed engineering notes belong in privat
 
 - Audio Transcript can use GigaAM Multilingual-v2 INT8 to transcribe English, Russian and 19 other languages on CPU, leaving GPU memory available for the audio-reference workflow. [All 21 supported languages](web/js/docs/DenoAudioTranscript.md#gigaam-multilingual-v2-on-cpu).
 
+## 0.7.134 - 2026-12-02
+
+- `(Deno) Multi Image Loader`, `(Deno) MiniMax H3 Multi Reference Image Loader` and `(Deno) Advanced Image Source Loader`: a card whose image is not in this PC's ComfyUI input folder (for example in a workflow saved on another PC) now says **Missing file** with the next step, **Re-add via Upload**, instead of showing a broken-image icon. Hover the card to see the file name. A TIFF image, which the browser cannot preview, shows **No preview**.
+- Nodes, inputs, widgets and saved workflows are unchanged.
+
 ## 0.7.133 - 2026-11-30
 
 - `(Deno) MiniMax H3 Tiled Sampler` now accepts latents that carry a noise mask instead of rejecting them. A latent whose audio is frozen with Set Latent Noise Mask (video 1, audio 0) runs as before; where the video mask is partly 0, those areas keep the original after every step. A mask that asks to redraw the audio is still refused with a clear message, because the tile path does not change audio.

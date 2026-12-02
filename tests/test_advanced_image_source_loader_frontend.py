@@ -59,7 +59,9 @@ def test_advanced_gallery_keeps_disabled_cards_readable_without_full_toggle_rend
     source = SCRIPT_PATH.read_text(encoding="utf-8")
 
     assert 'image.style.opacity = isDisabled ? "0.78" : "1"' in source
-    assert 'disabledPill.style.display = isDisabled ? "block" : "none"' in source
+    # A card whose file is missing shows its notice instead of the pill (the notice says Disabled).
+    assert 'disabledPill.style.display = isDisabled && !missingNotice ? "block" : "none"' in source
+    assert "setMissingImageNoticeDisabled(missingNotice, isDisabled)" in source
     assert "syncDisabledCardStates(currentPaths, new Set(cleaned))" in source
     assert "cards.forEach((card) => applyCardDisabledState" in source
     assert "scheduleMasonryRefresh();" in source
