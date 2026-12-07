@@ -252,12 +252,14 @@ function toggleWidget(node, widget, show, hardHide = false) {
         return;
     }
 
+    widget.__denoOriginalHidden ??= Boolean(widget.hidden);
+
     if (show) {
         if (widget.__denoHidden) {
             widget.type = widget.__denoOriginalType;
             widget.computeSize = widget.__denoOriginalComputeSize;
+            widget.hidden = widget.__denoOriginalHidden;
             if (widget.__denoHardHidden) {
-                widget.hidden = widget.__denoOriginalHidden;
                 widget.draw = widget.__denoOriginalDraw;
                 if (widget.element) {
                     widget.element.style.display = "";
@@ -273,11 +275,10 @@ function toggleWidget(node, widget, show, hardHide = false) {
         widget.__denoOriginalType = widget.type;
         widget.__denoOriginalComputeSize = widget.computeSize;
         widget.computeSize = () => [0, -4];
+        widget.hidden = true;
         widget.__denoHardHidden = Boolean(hardHide);
         if (hardHide) {
-            widget.__denoOriginalHidden = Boolean(widget.hidden);
             widget.__denoOriginalDraw = widget.draw;
-            widget.hidden = true;
             widget.type = "hidden";
             widget.draw = () => {};
             if (widget.element) {

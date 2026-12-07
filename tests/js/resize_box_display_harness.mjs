@@ -282,6 +282,7 @@ InteractionNode.prototype.onMouseDown = function (event) {
 };
 await registeredExtension.beforeRegisterNodeDef(InteractionNode, { name: "DenoResolutionSetup" });
 const interactionNode = new InteractionNode();
+const modeValues = interactionNode.widgets.map(({ name, value }) => [name, value]);
 interactionNode.onNodeCreated();
 for (const name of ["crop_x", "crop_y", "crop_zoom"]) {
   const hiddenWidget = interactionNode.widgets.find((widget) => widget.name === name);
@@ -294,18 +295,43 @@ assert.equal(interactionNode.widgets.find((widget) => widget.name === "megapixel
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "width").type, "converted-widget");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "height").type, "converted-widget");
 const interactionModeWidget = interactionNode.widgets.find((widget) => widget.name === "mode");
+for (const name of ["width", "height"]) {
+  assert.equal(interactionNode.widgets.find((widget) => widget.name === name).hidden, true);
+}
 interactionModeWidget.value = "Manual Input";
 interactionModeWidget.callback();
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "ratio_preset").type, "converted-widget");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "megapixels").type, "converted-widget");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "width").type, "number");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "height").type, "number");
+for (const name of ["ratio_preset", "megapixels"]) {
+  assert.equal(interactionNode.widgets.find((widget) => widget.name === name).hidden, true);
+}
+for (const name of ["width", "height"]) {
+  assert.equal(interactionNode.widgets.find((widget) => widget.name === name).hidden, false);
+}
 interactionModeWidget.value = "Keep Input Ratio";
 interactionModeWidget.callback();
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "ratio_preset").type, "converted-widget");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "megapixels").type, "number");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "width").type, "converted-widget");
 assert.equal(interactionNode.widgets.find((widget) => widget.name === "height").type, "converted-widget");
+assert.equal(interactionNode.widgets.find((widget) => widget.name === "megapixels").hidden, false);
+for (const name of ["ratio_preset", "width", "height"]) {
+  assert.equal(interactionNode.widgets.find((widget) => widget.name === name).hidden, true);
+}
+assert.deepEqual(
+  interactionNode.widgets.filter(({ name }) => name !== "mode").map(({ name, value }) => [name, value]),
+  modeValues.filter(([name]) => name !== "mode"),
+);
+const alreadyHiddenNode = new InteractionNode();
+const alreadyHiddenWidth = alreadyHiddenNode.widgets.find((widget) => widget.name === "width");
+alreadyHiddenWidth.hidden = true;
+alreadyHiddenNode.onNodeCreated();
+const alreadyHiddenMode = alreadyHiddenNode.widgets.find((widget) => widget.name === "mode");
+alreadyHiddenMode.value = "Manual Input";
+alreadyHiddenMode.callback();
+assert.equal(alreadyHiddenWidth.hidden, true);
 interactionNode.__denoPreviewAnchors = [{ name: "nw", x: 20, y: 20, size: 5 }];
 interactionNode.__denoCropPreview = {
   interactive: true,
