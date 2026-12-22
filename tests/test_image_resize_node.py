@@ -4143,7 +4143,10 @@ def test_local_llm_refiner_declares_batch_prompt_contract_and_frontend_preview()
     ]
     assert required["comfy_vram_policy"][1]["default"] == "Auto: unload only before first LLM call"
     assert optional["image"][0] == "IMAGE"
-    assert list(optional) == ["image", "video_seconds", "audio_context", "save_result_in_files"]
+    assert list(optional) == ["image", "image_2", "image_3", "image_4", "video_seconds", "audio_context", "save_result_in_files"]
+    assert optional["image_2"][0] == "IMAGE"
+    assert optional["image_3"][0] == "IMAGE"
+    assert optional["image_4"][0] == "IMAGE"
     assert optional["save_result_in_files"][1]["default"] is False
     assert optional["video_seconds"][0] == "FLOAT"
     assert optional["video_seconds"][1]["forceInput"] is True

@@ -4407,8 +4407,14 @@ function normalizeLoaderPromptInputSocket(node) {
             type: "STRING",
             link: null,
         };
-        const imageIndex = node.inputs.findIndex((input) => String(input?.name || input?.label || input?.localized_name || "") === "image");
-        node.inputs.splice(imageIndex >= 0 ? imageIndex + 1 : 0, 0, promptInput);
+        let lastImageIndex = -1;
+        node.inputs.forEach((input, index) => {
+            const name = String(input?.name || "");
+            if (name === "image" || /^image_\d+$/.test(name)) {
+                lastImageIndex = index;
+            }
+        });
+        node.inputs.splice(lastImageIndex >= 0 ? lastImageIndex + 1 : 0, 0, promptInput);
         changed = true;
     }
     setPromptInputSocketFields(promptInput);
@@ -5151,13 +5157,17 @@ function polishWidgetLabels(node) {
 
 function polishInputLabels(node) {
     const labels = {
-        image: "image",
+        image: "image 1",
+        image_2: "image 2",
+        image_3: "image 3",
+        image_4: "image 4",
         video_seconds: "video seconds",
         audio_context: "audio analysis",
     };
     for (const input of node.inputs || []) {
         if (labels[input.name]) {
             input.label = labels[input.name];
+            input.localized_name = labels[input.name];
         }
     }
 }
