@@ -143,7 +143,18 @@ def test_local_llm_audio_context_socket_is_appended_after_existing_optional_inpu
     package = load_package()
     optional = package.DenoLocalLLMRefiner.INPUT_TYPES()["optional"]
 
-    assert list(optional) == ["image", "video_seconds", "audio_context", "save_result_in_files"]
+    assert list(optional) == [
+        "image",
+        "image_2",
+        "image_3",
+        "image_4",
+        "video_seconds",
+        "audio_context",
+        "save_result_in_files",
+    ]
+    assert optional["image_2"][0] == "IMAGE"
+    assert optional["image_3"][0] == "IMAGE"
+    assert optional["image_4"][0] == "IMAGE"
     assert optional["audio_context"][0] == "STRING"
     assert optional["audio_context"][1]["forceInput"] is True
     assert optional["save_result_in_files"][0] == "BOOLEAN"
@@ -188,6 +199,63 @@ def test_local_llm_refine_preserves_system_and_user_prompts_when_adding_duration
         "evidence]\n"
         "Korean male speech with a calm, friendly delivery."
     )
+
+
+def test_local_llm_refine_sends_all_connected_image_inputs_in_order(monkeypatch):
+    package = load_package()
+    module = sys.modules[f"{package.__name__}.deno_local_llm_refiner"]
+    node = package.DenoLocalLLMRefiner()
+    calls = []
+
+    monkeypatch.setattr(module, "_send_progress", lambda _payload: None)
+    monkeypatch.setattr(module, "_unload_other_warm_local_llms", lambda **_kwargs: {})
+    monkeypatch.setattr(module, "_prepare_comfy_vram_before_llm", lambda **_kwargs: {})
+
+    def run_single(**kwargs):
+        calls.append(kwargs)
+        kwargs["cleanup_state"]["provider_cleanup_attempted"] = True
+        return "refined prompt", "", {}
+
+    monkeypatch.setattr(node, "_run_single", run_single)
+
+    # INPUT_IS_LIST wraps every connected input in a list; unconnected optional inputs arrive as [None].
+    fake_images = {
+        "image": [np.zeros((32, 10, 3), dtype=np.float32)],
+        "image_2": [np.zeros((32, 20, 3), dtype=np.float32)],
+        "image_3": [np.zeros((2, 32, 30, 3), dtype=np.float32)],
+        "image_4": [None],
+    }
+    kwargs = _refine_kwargs(["Describe the references."])
+    kwargs.update(fake_images)
+    node.refine(**kwargs)
+
+    assert len(calls) == 1
+    attachments = calls[0]["image_attachments"]
+    assert [item["width"] for item in attachments] == [10, 20, 30, 30]
+
+
+def test_local_llm_refine_accepts_no_image_inputs(monkeypatch):
+    package = load_package()
+    module = sys.modules[f"{package.__name__}.deno_local_llm_refiner"]
+    node = package.DenoLocalLLMRefiner()
+    calls = []
+
+    monkeypatch.setattr(module, "_send_progress", lambda _payload: None)
+    monkeypatch.setattr(module, "_unload_other_warm_local_llms", lambda **_kwargs: {})
+    monkeypatch.setattr(module, "_prepare_comfy_vram_before_llm", lambda **_kwargs: {})
+
+    def run_single(**kwargs):
+        calls.append(kwargs)
+        kwargs["cleanup_state"]["provider_cleanup_attempted"] = True
+        return "refined prompt", "", {}
+
+    monkeypatch.setattr(node, "_run_single", run_single)
+
+    kwargs = _refine_kwargs(["No references."])
+    kwargs.update({"image": [None], "image_2": [None], "image_3": [None], "image_4": [None]})
+    node.refine(**kwargs)
+
+    assert calls[0]["image_attachments"] == []
 
 
 def test_local_llm_metadata_helper_updates_only_the_matching_workflow_node(monkeypatch):
@@ -1984,6 +2052,101 @@ def test_lm_studio_preserves_final_answer_strings_after_unwrap(monkeypatch, fina
     assert thought == ""
     if final_answer.startswith("DENO_FINAL_PROMPT:"):
         assert module._extract_final_prompt_block(answer, require=True) == "exact prompt-only result"
+
+
+def test_lm_studio_continues_answer_that_stops_after_first_structured_section(monkeypatch):
+    package = load_package()
+    module = sys.modules[f"{package.__name__}.deno_local_llm_refiner"]
+    node = package.DenoLocalLLMRefiner()
+    payloads = []
+    progress = []
+    preset = (
+        "Output format:\n"
+        "```text\n"
+        "subject_definitions:\n"
+        "...\n"
+        "summary:\n"
+        "...\n"
+        "detailed_description:\n"
+        "...\n"
+        "```\n"
+    )
+    partial = "subject_definitions:\n<Subject 1> is the woman in <Picture 1>."
+    continuation = "summary:\n[reference generation] ...\ndetailed_description:\n[Shot 1] ..."
+
+    def fake_stream(_url, payload, **_kwargs):
+        payloads.append(payload)
+        if len(payloads) == 1:
+            yield _lm_studio_content_chunk(content=_ollama_envelope(partial))
+        else:
+            yield _lm_studio_content_chunk(content=_ollama_envelope(continuation))
+        yield _lm_studio_content_chunk(finish_reason="stop")
+
+    monkeypatch.setattr(module, "_http_stream_sse", fake_stream)
+    monkeypatch.setattr(module, "_send_progress", lambda payload: progress.append(payload))
+
+    answer, _thought, raw = node._run_lm_studio(
+        **_run_lm_studio_kwargs(system_prompt=preset)
+    )
+
+    assert len(payloads) == 2
+    assert answer == partial + "\n" + continuation
+    assert payloads[1]["messages"][:2] == payloads[0]["messages"]
+    assert payloads[1]["messages"][2] == {"role": "assistant", "content": partial}
+    assert payloads[1]["messages"][3]["role"] == "user"
+    assert "summary, detailed_description" in payloads[1]["messages"][3]["content"]
+    assert any(item.get("status") == "continuing cut-off answer" for item in progress)
+    assert raw["truncation_continuation"][0]["reason"] == "missing sections"
+    assert raw["truncation_continuation"][0]["succeeded"] is True
+
+
+def test_lm_studio_continues_answer_when_finish_reason_reports_length(monkeypatch):
+    package = load_package()
+    module = sys.modules[f"{package.__name__}.deno_local_llm_refiner"]
+    node = package.DenoLocalLLMRefiner()
+    payloads = []
+
+    def fake_stream(_url, payload, **_kwargs):
+        payloads.append(payload)
+        if len(payloads) == 1:
+            yield _lm_studio_content_chunk(content=_ollama_envelope("first half"))
+            yield _lm_studio_content_chunk(finish_reason="length")
+        else:
+            yield _lm_studio_content_chunk(content=_ollama_envelope("second half"))
+            yield _lm_studio_content_chunk(finish_reason="stop")
+
+    monkeypatch.setattr(module, "_http_stream_sse", fake_stream)
+
+    answer, _thought, raw = node._run_lm_studio(**_run_lm_studio_kwargs())
+
+    assert answer == "first half\nsecond half"
+    assert len(payloads) == 2
+    assert raw["truncation_continuation"][0]["reason"] == "truncated"
+    assert raw["truncation_continuation"][0]["finish_reason"] == "length"
+
+
+def test_lm_studio_does_not_continue_complete_structured_answer(monkeypatch):
+    package = load_package()
+    module = sys.modules[f"{package.__name__}.deno_local_llm_refiner"]
+    node = package.DenoLocalLLMRefiner()
+    payloads = []
+    preset = "```text\nsubject_definitions:\n...\nsummary:\n...\n```\n"
+    complete = "subject_definitions:\n<Subject 1> ...\nsummary:\n[reference generation] ..."
+
+    def fake_stream(_url, payload, **_kwargs):
+        payloads.append(payload)
+        yield _lm_studio_content_chunk(content=_ollama_envelope(complete))
+        yield _lm_studio_content_chunk(finish_reason="stop")
+
+    monkeypatch.setattr(module, "_http_stream_sse", fake_stream)
+
+    answer, _thought, raw = node._run_lm_studio(
+        **_run_lm_studio_kwargs(system_prompt=preset)
+    )
+
+    assert answer == complete
+    assert len(payloads) == 1
+    assert "truncation_continuation" not in raw
 
 
 @pytest.mark.parametrize(

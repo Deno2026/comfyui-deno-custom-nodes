@@ -1754,6 +1754,72 @@ def _ollama_completion_was_truncated(meta: Dict[str, Any]) -> bool:
     return reason in {"length", "max_tokens", "max_length", "token_limit"}
 
 
+_LM_STUDIO_TRUNCATED_FINISH_REASONS = {"length", "max_tokens", "max_length", "token_limit"}
+_STRUCTURED_SECTION_HEADER_RE = re.compile(r"^[ \t]{0,6}([a-z][a-z0-9_]{2,48}):[ \t]*$")
+LM_STUDIO_CONTINUATION_INSTRUCTION = (
+    "Your previous answer was cut off before it was complete. Continue from the exact point "
+    "where it ended, do not repeat any text that was already written, do not restart, and finish "
+    "the remaining content in the originally requested format. Return only the continuation text."
+)
+LM_STUDIO_SECTION_CONTINUATION_INSTRUCTION = (
+    "Your previous answer was cut off before it was complete. Continue from the exact point "
+    "where it ended, do not repeat any text that was already written, do not restart, and finish "
+    "the remaining required sections ({sections}) in the originally requested format. "
+    "Return only the continuation text."
+)
+
+
+def _lm_studio_finish_reason(meta: Dict[str, Any]) -> str:
+    choices = meta.get("choices") if isinstance(meta, dict) else None
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        return str(choices[0].get("finish_reason") or "").strip().lower()
+    return ""
+
+
+def _lm_studio_completion_was_truncated(meta: Dict[str, Any]) -> bool:
+    return _lm_studio_finish_reason(meta) in _LM_STUDIO_TRUNCATED_FINISH_REASONS
+
+
+def _declared_structured_sections(system_prompt: str) -> List[str]:
+    """Find the section headers declared by a multi-section output preset.
+
+    Only standalone lowercase snake_case header lines (for example the section names in the
+    preset's complete example) are collected, so ordinary prose and single-answer presets do
+    not produce a section list.
+    """
+    sections: List[str] = []
+    for line in str(system_prompt or "").splitlines():
+        match = _STRUCTURED_SECTION_HEADER_RE.match(line)
+        if match:
+            name = match.group(1)
+            if name not in sections:
+                sections.append(name)
+    return sections if len(sections) >= 2 else []
+
+
+def _missing_declared_sections(answer: str, system_prompt: str) -> List[str]:
+    sections = _declared_structured_sections(system_prompt)
+    if not sections:
+        return []
+    text = str(answer or "")
+    present = [
+        name
+        for name in sections
+        if re.search(r"(?m)^[ \t]{0,4}" + re.escape(name) + r"[ \t]*:", text)
+    ]
+    if not present or len(present) >= len(sections):
+        return []
+    return [name for name in sections if name not in present]
+
+
+def _lm_studio_continuation_prompt(missing_sections: List[str]) -> str:
+    if missing_sections:
+        return LM_STUDIO_SECTION_CONTINUATION_INSTRUCTION.format(
+            sections=", ".join(missing_sections)
+        )
+    return LM_STUDIO_CONTINUATION_INSTRUCTION
+
+
 def _openai_final_answer_response_format() -> Dict[str, Any]:
     return {
         "type": "json_schema",
@@ -2844,6 +2910,8 @@ class DenoLocalLLMRefiner:
         "Call a local Ollama or LM Studio model "
         "from ComfyUI and help rewrite or review prompt text.\n\n"
         "An optional IMAGE input can be attached to the local model call. "
+        "Optional image_2, image_3 and image_4 IMAGE inputs add up to three more reference images; "
+        "all connected images are sent to the model in input order, and each IMAGE input may also carry a batch of frames. "
         "Use a vision-capable local model for image review. An optional Video Seconds FLOAT input "
         "adds a short English duration sentence to each user prompt. Optional audio_context STRING "
         "data can carry upstream transcript and acoustic evidence without replacing the user prompt; "
@@ -2891,6 +2959,24 @@ class DenoLocalLLMRefiner:
             },
             "optional": {
                 "image": ("IMAGE",),
+                "image_2": (
+                    "IMAGE",
+                    {
+                        "tooltip": "Optional 2nd reference image. Sent to the model after the first image.",
+                    },
+                ),
+                "image_3": (
+                    "IMAGE",
+                    {
+                        "tooltip": "Optional 3rd reference image. Sent to the model after image 2.",
+                    },
+                ),
+                "image_4": (
+                    "IMAGE",
+                    {
+                        "tooltip": "Optional 4th reference image. Sent to the model after image 3.",
+                    },
+                ),
                 "video_seconds": (
                     "FLOAT",
                     {
@@ -2997,6 +3083,9 @@ class DenoLocalLLMRefiner:
         comfy_vram_policy=COMFY_VRAM_AUTO,
         prompt="",
         image=None,
+        image_2=None,
+        image_3=None,
+        image_4=None,
         video_seconds=None,
         audio_context=None,
         unique_id=None,
@@ -3036,7 +3125,7 @@ class DenoLocalLLMRefiner:
         keep_minutes_value = _safe_int(keep_minutes, 5, 1, 240)
         comfy_vram_policy_value = _normalize_comfy_vram_policy(comfy_vram_policy)
         prompts = _flatten_prompts(prompt)
-        image_attachments = _prepare_image_attachments(image)
+        image_attachments = _prepare_image_attachments([image, image_2, image_3, image_4])
 
         if not model_value:
             raise RuntimeError("Select or type a local LLM model name before running this node.")
@@ -3763,6 +3852,7 @@ class DenoLocalLLMRefiner:
                 return stream_request(request_payload, status)
 
         recovery_meta: Optional[Dict[str, Any]] = None
+        continuation_rounds: List[Dict[str, Any]] = []
         try:
             try:
                 initial_content, initial_thinking, final_meta = (
@@ -3828,6 +3918,89 @@ class DenoLocalLLMRefiner:
                     "initial_meta": initial_meta,
                     "finalization_meta": dict(final_meta),
                 }
+            # Some vision models stop right after the first structured section (or when the
+            # finish reason reports truncation) even though the transport answer was valid.
+            # Ask LM Studio to continue the cut-off answer and append the continuation.
+            for continuation_round in range(1, 3):
+                missing_sections = _missing_declared_sections(answer, system_prompt)
+                truncated = _lm_studio_completion_was_truncated(final_meta)
+                if not missing_sections and not truncated:
+                    break
+                _raise_if_local_llm_stopped(cancel_key)
+                continuation_payload = dict(payload)
+                if reasoning_compatibility_retry_used:
+                    continuation_payload.pop("reasoning_effort", None)
+                else:
+                    continuation_payload["reasoning_effort"] = "none"
+                continuation_payload["messages"] = list(messages) + [
+                    {"role": "assistant", "content": answer},
+                    {
+                        "role": "user",
+                        "content": _lm_studio_continuation_prompt(missing_sections),
+                    },
+                ]
+                _send_progress({
+                    "node_id": node_id,
+                    "status": "continuing cut-off answer",
+                    "provider": PROVIDER_LM_STUDIO,
+                    "model": model,
+                    "index": index,
+                    "total": total,
+                    "answer": "",
+                    "thinking": thought,
+                })
+                try:
+                    continuation_content, continuation_thinking, continuation_meta = (
+                        stream_request_with_reasoning_compatibility(
+                            continuation_payload,
+                            "continuing cut-off answer",
+                        )
+                    )
+                except RuntimeError as exc:
+                    if _looks_like_unsupported_lm_studio_structured_output_error(exc):
+                        raise _structured_output_compatibility_error(
+                            PROVIDER_LM_STUDIO, exc
+                        ) from exc
+                    raise
+                if thinking and continuation_thinking:
+                    completed_thinking_parts.append(continuation_thinking)
+                thought = "\n".join(completed_thinking_parts).strip()
+                round_meta: Dict[str, Any] = {
+                    "round": continuation_round,
+                    "reason": "missing sections" if missing_sections else "truncated",
+                    "missing_sections": list(missing_sections),
+                    "finish_reason": _lm_studio_finish_reason(final_meta),
+                }
+                final_meta = continuation_meta
+                try:
+                    continuation_answer = _unwrap_final_answer_envelope(
+                        continuation_content, PROVIDER_LM_STUDIO
+                    ).strip()
+                except _FinalAnswerEnvelopeError:
+                    round_meta["succeeded"] = False
+                    continuation_rounds.append(round_meta)
+                    break
+                previous = answer.rstrip()
+                if (
+                    continuation_answer
+                    and len(previous) > 40
+                    and continuation_answer.startswith(previous[:40].strip())
+                ):
+                    # The model restarted the whole answer instead of continuing it.
+                    merged = continuation_answer
+                elif not continuation_answer or continuation_answer == previous:
+                    merged = previous
+                elif previous.endswith(continuation_answer):
+                    merged = previous
+                else:
+                    merged = previous + "\n" + continuation_answer
+                added_chars = len(merged) - len(answer)
+                answer = merged
+                round_meta["added_chars"] = added_chars
+                round_meta["succeeded"] = added_chars > 0
+                continuation_rounds.append(round_meta)
+                if added_chars <= 0:
+                    break
         finally:
             if _should_unload_after_run(memory_value, is_last):
                 if cleanup_state is not None:
@@ -3851,6 +4024,8 @@ class DenoLocalLLMRefiner:
             raw["reasoning_compatibility"] = reasoning_compatibility
         if recovery_meta is not None:
             raw["final_answer_recovery"] = recovery_meta
+        if continuation_rounds:
+            raw["truncation_continuation"] = continuation_rounds
         if image_attachments:
             raw["images"] = _image_attachment_metadata(image_attachments)
             raw["image"] = raw["images"][0]
